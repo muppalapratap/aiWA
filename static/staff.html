@@ -57,6 +57,10 @@
 <tbody id="cancelBody"></tbody></table>
 
 <script>
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+                  .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
 async function load() {
   const r = await fetch('/api/staff/summary');
   const d = await r.json();
@@ -65,19 +69,19 @@ async function load() {
   nPending.textContent = d.counts.pending; nCancelled.textContent = d.counts.cancelled;
 
   pendingBody.innerHTML = d.all_pending.map(a =>
-    `<tr><td>${a.id}</td><td>${a.patient_name}</td><td>${a.phone}</td><td>${a.doctor}</td>
-     <td>${a.date}</td><td>${a.time}</td><td>${a.health_issue}</td>
-     <td><button class="confirm" onclick="act('${a.id}','confirmed')">✔ Confirm</button>
-         <button class="cancel" onclick="act('${a.id}','cancelled')">✖ Cancel</button></td></tr>`
+    `<tr><td>${esc(a.id)}</td><td>${esc(a.patient_name)}</td><td>${esc(a.phone)}</td><td>${esc(a.doctor)}</td>
+     <td>${esc(a.date)}</td><td>${esc(a.time)}</td><td>${esc(a.health_issue)}</td>
+     <td><button class="confirm" onclick="act('${esc(a.id)}','confirmed')">✔ Confirm</button>
+         <button class="cancel" onclick="act('${esc(a.id)}','cancelled')">✖ Cancel</button></td></tr>`
   ).join('') || '<tr><td colspan="8" class="empty">No pending bookings 🎉</td></tr>';
 
   todayBody.innerHTML = d.today.map(a =>
-    `<tr><td>${a.id}</td><td>${a.patient_name}</td><td>${a.doctor}</td><td>${a.time}</td>
-     <td>${a.health_issue}</td><td><span class="st ${a.status}">${a.status}</span></td></tr>`
+    `<tr><td>${esc(a.id)}</td><td>${esc(a.patient_name)}</td><td>${esc(a.doctor)}</td><td>${esc(a.time)}</td>
+     <td>${esc(a.health_issue)}</td><td><span class="st ${esc(a.status)}">${esc(a.status)}</span></td></tr>`
   ).join('') || '<tr><td colspan="6" class="empty">No appointments today.</td></tr>';
 
   cancelBody.innerHTML = d.recent_cancellations.map(a =>
-    `<tr><td>${a.id}</td><td>${a.patient_name}</td><td>${a.doctor}</td><td>${a.date}</td><td>${a.time}</td></tr>`
+    `<tr><td>${esc(a.id)}</td><td>${esc(a.patient_name)}</td><td>${esc(a.doctor)}</td><td>${esc(a.date)}</td><td>${esc(a.time)}</td></tr>`
   ).join('') || '<tr><td colspan="5" class="empty">No cancellations.</td></tr>';
 }
 async function act(id, action) {

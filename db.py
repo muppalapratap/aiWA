@@ -1,7 +1,10 @@
 """CSV database layer for JP Neuro Hospital assistant."""
 import csv
 import os
+import threading
 from datetime import datetime, date, timedelta
+
+_LOCK = threading.RLock()  # CSV files are shared state; serialize writes
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 PATIENTS = os.path.join(DATA_DIR, "patients.csv")
@@ -17,7 +20,7 @@ def _read(path):
 
 
 def _write(path, rows, fieldnames):
-    with open(path, "w", newline="", encoding="utf-8") as f:
+    with _LOCK, open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.DictWriter(f, fieldnames=fieldnames)
         w.writeheader()
         w.writerows(rows)
@@ -33,6 +36,11 @@ def find_patient(phone):
 
 
 def add_patient(name, phone, age="", known_conditions=""):
+    with _LOCK:
+        return _add_patient(name, phone, age, known_conditions)
+
+
+def _add_patient(name, phone, age="", known_conditions=""):
     rows = _read(PATIENTS)
     rows.append({
         "name": name, "phone": phone, "age": age,
@@ -79,6 +87,9 @@ def available_slots(doctor_query, date_str):
               if a["doctor"] == doctor["name"] and a["date"] == date_str
               and a["status"] != "cancelled"}
     free = [s for s in doctor["slots"].split(";") if s not in booked]
+    if d == date.today():
+        now_hm = datetime.now().strftime("%H:%M")
+        free = [s for s in free if s > now_hm]
     return {"doctor": doctor["name"], "specialty": doctor["specialty"],
             "date": date_str, "day": DAY_ABBR[d.weekday()], "slots": free}
 
@@ -117,6 +128,11 @@ def get_appointments(phone=None, date_str=None, doctor=None):
 
 
 def book_appointment(name, phone, doctor_query, date_str, time_str, health_issue):
+    with _LOCK:
+        return _book_appointment(name, phone, doctor_query, date_str, time_str, health_issue)
+
+
+def _book_appointment(name, phone, doctor_query, date_str, time_str, health_issue):
     slots = available_slots(doctor_query, date_str)
     if slots.get("error"):
         return slots
@@ -140,6 +156,11 @@ def book_appointment(name, phone, doctor_query, date_str, time_str, health_issue
 
 
 def cancel_appointment(phone, apt_id):
+    with _LOCK:
+        return _cancel_appointment(phone, apt_id)
+
+
+def _cancel_appointment(phone, apt_id):
     rows = _read(APPOINTMENTS)
     for a in rows:
         if a["id"] == apt_id and a["phone"].replace(" ", "") == phone.replace(" ", ""):
@@ -152,10 +173,11 @@ def cancel_appointment(phone, apt_id):
 
 
 def set_status(apt_id, status):
-    rows = _read(APPOINTMENTS)
-    for a in rows:
-        if a["id"] == apt_id:
-            a["status"] = status
-            _write(APPOINTMENTS, rows, APT_FIELDS)
-            return a
+    with _LOCK:
+        rows = _read(APPOINTMENTS)
+        for a in rows:
+            if a["id"] == apt_id:
+                a["status"] = status
+                _write(APPOINTMENTS, rows, APT_FIELDS)
+                return a
     return None

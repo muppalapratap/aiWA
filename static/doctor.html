@@ -36,6 +36,10 @@
 <div class="grid" id="grid"></div>
 
 <script>
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+                  .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
 document.getElementById('datePick').value = new Date().toISOString().slice(0,10);
 async function load() {
   const day = document.getElementById('datePick').value;
@@ -44,14 +48,14 @@ async function load() {
   document.getElementById('dateLine').textContent = 'Appointments for ' + d.date;
   grid.innerHTML = d.doctors.map((doc, i) => `
     <div class="doc" id="doc${i}" onclick="this.classList.toggle('open')">
-      <div class="name">${doc.doctor}</div>
-      <div class="spec">${doc.specialty}</div>
+      <div class="name">${esc(doc.doctor)}</div>
+      <div class="spec">${esc(doc.specialty)}</div>
       <div class="count">${doc.count} <small>appointment${doc.count===1?'':'s'} today</small></div>
       <div class="details">
         ${doc.appointments.map(a => `
-          <div class="apt"><b>${a.time}</b> — ${a.patient_name}
-            <span class="st ${a.status}">${a.status}</span><br>
-            <span style="color:#555">📝 ${a.health_issue}</span></div>`).join('')
+          <div class="apt"><b>${esc(a.time)}</b> — ${esc(a.patient_name)}
+            <span class="st ${esc(a.status)}">${esc(a.status)}</span><br>
+            <span style="color:#555">📝 ${esc(a.health_issue)}</span></div>`).join('')
           || '<div class="empty">No appointments this day.</div>'}
       </div>
     </div>`).join('');

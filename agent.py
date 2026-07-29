@@ -159,23 +159,43 @@ class Agent:
 
     def _reply_claude(self, phone, text):
         history = self.histories.setdefault(phone, [])
+        self._trim_history(history)
+        mark = len(history)
         history.append({"role": "user", "content": text})
         system = build_system_prompt(phone)
-        while True:
-            resp = self.client.messages.create(
-                model=MODEL, max_tokens=1024, system=system,
-                tools=TOOLS, messages=history,
-            )
-            history.append({"role": "assistant", "content": resp.content})
-            if resp.stop_reason != "tool_use":
-                return "".join(b.text for b in resp.content if b.type == "text")
-            results = []
-            for block in resp.content:
-                if block.type == "tool_use":
-                    out = run_tool(block.name, block.input, phone)
-                    results.append({"type": "tool_result", "tool_use_id": block.id,
-                                    "content": json.dumps(out)})
-            history.append({"role": "user", "content": results})
+        try:
+            while True:
+                resp = self.client.messages.create(
+                    model=MODEL, max_tokens=1024, system=system,
+                    tools=TOOLS, messages=history,
+                )
+                history.append({"role": "assistant", "content": resp.content})
+                if resp.stop_reason != "tool_use":
+                    return "".join(b.text for b in resp.content if b.type == "text")
+                results = []
+                for block in resp.content:
+                    if block.type == "tool_use":
+                        out = run_tool(block.name, block.input, phone)
+                        results.append({"type": "tool_result", "tool_use_id": block.id,
+                                        "content": json.dumps(out)})
+                history.append({"role": "user", "content": results})
+        except Exception as e:
+            del history[mark:]  # drop the broken turn so the conversation stays valid
+            print(f"[agent] Claude API error: {e}")
+            return ("Sorry, I'm having a little trouble right now 😔 Please try again "
+                    "in a moment, or call us on *+91 93913 98245*.")
+
+    @staticmethod
+    def _trim_history(history, max_len=40):
+        """Keep the conversation bounded; cut only at a plain user-text message so
+        tool_use/tool_result pairs are never split."""
+        if len(history) <= max_len:
+            return
+        for i in range(len(history) - max_len, len(history)):
+            m = history[i]
+            if m["role"] == "user" and isinstance(m["content"], str):
+                del history[:i]
+                return
 
     # ---------- Demo mode (no API key) ----------
 
@@ -201,24 +221,21 @@ class Agent:
                     "📞 +91 93913 98245\n\n"
                     "On *Sundays* the doctor is available at our *Puttur branch* "
                     "(9 AM – 7 PM). Anything else I can help with? 😊")
-        if "cancel" in t:
-            apts = [a for a in db.get_appointments(phone=phone) if a["status"] != "cancelled"]
-            if not apts:
-                return "I couldn't find any active appointments on this number 🤔 Is there anything else I can help with?"
-            if step == "cancel_pick" and t.strip().upper().startswith("APT-"):
-                res = db.cancel_appointment(phone, text.strip().upper())
+        apt_match = re.search(r"apt-\d+", t)
+        if "cancel" in t or (step == "cancel_pick" and apt_match):
+            if apt_match:
+                res = db.cancel_appointment(phone, apt_match.group(0).upper())
                 state["step"] = "start"
                 if res.get("success"):
                     a = res["cancelled"]
-                    return f"Done ✅ Your appointment {a['id']} with {a['doctor']} on {a['date']} at {a['time']} has been cancelled. Take care! 💙"
+                    return (f"Done ✅ Your appointment {a['id']} with {a['doctor']} on "
+                            f"{a['date']} at {a['time']} has been cancelled. Take care! 💙")
                 return res["error"]
+            apts = [a for a in db.get_appointments(phone=phone) if a["status"] != "cancelled"]
+            if not apts:
+                return "I couldn't find any active appointments on this number 🤔 Is there anything else I can help with?"
             listing = "\n".join(f"• *{a['id']}* — {a['doctor']}, {a['date']} at {a['time']} ({a['status']})" for a in apts)
             return go("cancel_pick", f"Here are your appointments:\n{listing}\n\nWhich one would you like to cancel? Just send the ID 😊")
-        if step == "cancel_pick" and t.strip().upper().startswith("APT-"):
-            res = db.cancel_appointment(phone, text.strip().upper())
-            state["step"] = "start"
-            return (f"Done ✅ Appointment {text.strip().upper()} cancelled. Take care! 💙"
-                    if res.get("success") else res["error"])
 
         if step == "start":
             if any(w in t for w in ("book", "appointment", "slot", "doctor", "consult", "pain", "headache", "migraine")):

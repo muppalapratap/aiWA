@@ -43,7 +43,12 @@ class ConfirmReq(BaseModel):
 def incoming_message(m: InMsg):
     """This is where the real Meta WhatsApp Cloud API webhook will plug in later."""
     patient = db.find_patient(m.phone)
-    reply = agent.reply(m.phone, m.message)
+    try:
+        reply = agent.reply(m.phone, m.message)
+    except Exception as e:
+        print(f"[app] agent error for {m.phone}: {e}")
+        reply = ("Sorry, something went wrong on our side 😔 Please try again in a "
+                 "moment, or call us on *+91 93913 98245*.")
     return {"reply": reply, "mode": agent.mode,
             "patient": patient["name"] if patient else None,
             "existing": bool(patient)}
