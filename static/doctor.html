@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Doctor Overview — JP Neuro Medical Center</title>
+<link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+<style>
+  * { box-sizing: border-box; margin: 0; font-family: 'Segoe UI', Arial, sans-serif; }
+  body { background: #f0f2f5; padding: 24px; color: #222; }
+  h1 { font-size: 22px; color: #008069; margin-bottom: 4px; }
+  .sub { color: #667781; font-size: 13px; margin-bottom: 20px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+  .doc { background: #fff; border-radius: 12px; padding: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08);
+         cursor: pointer; transition: box-shadow .15s; }
+  .doc:hover { box-shadow: 0 3px 10px rgba(0,0,0,.15); }
+  .doc .name { font-weight: 600; font-size: 15px; }
+  .doc .spec { font-size: 12px; color: #667781; margin-bottom: 8px; }
+  .doc .count { font-size: 28px; font-weight: 700; color: #008069; }
+  .doc .count small { font-size: 12px; color: #667781; font-weight: 400; }
+  .details { display: none; margin-top: 10px; border-top: 1px solid #eee; padding-top: 8px; }
+  .doc.open .details { display: block; }
+  .apt { font-size: 13px; padding: 6px 8px; border-radius: 6px; background: #f7f9f9; margin-bottom: 5px; }
+  .apt b { color: #008069; }
+  .st { font-size: 10px; padding: 1px 7px; border-radius: 8px; font-weight: 600; }
+  .st.confirmed { background: #d3f7d3; color: #1a7f37; } .st.pending { background: #fff3cd; color: #b58a00; }
+  .empty { color: #aaa; font-size: 12px; }
+  .hint { font-size: 12px; color: #667781; margin-bottom: 14px; }
+  input[type=date] { padding: 6px 10px; border: 1px solid #ccc; border-radius: 6px; margin-bottom: 16px; }
+</style>
+</head>
+<body>
+<h1><img src="/static/logo.svg" alt="JP" style="width:34px;vertical-align:middle;margin-right:8px">Doctor Overview — Dr. M. Jayaprakash</h1>
+<div class="sub" id="dateLine"></div>
+<input type="date" id="datePick" onchange="load()">
+<div class="hint">Click a doctor's card to expand appointment details.</div>
+<div class="grid" id="grid"></div>
+
+<script>
+document.getElementById('datePick').value = new Date().toISOString().slice(0,10);
+async function load() {
+  const day = document.getElementById('datePick').value;
+  const r = await fetch('/api/doctor/summary?day=' + day);
+  const d = await r.json();
+  document.getElementById('dateLine').textContent = 'Appointments for ' + d.date;
+  grid.innerHTML = d.doctors.map((doc, i) => `
+    <div class="doc" id="doc${i}" onclick="this.classList.toggle('open')">
+      <div class="name">${doc.doctor}</div>
+      <div class="spec">${doc.specialty}</div>
+      <div class="count">${doc.count} <small>appointment${doc.count===1?'':'s'} today</small></div>
+      <div class="details">
+        ${doc.appointments.map(a => `
+          <div class="apt"><b>${a.time}</b> — ${a.patient_name}
+            <span class="st ${a.status}">${a.status}</span><br>
+            <span style="color:#555">📝 ${a.health_issue}</span></div>`).join('')
+          || '<div class="empty">No appointments this day.</div>'}
+      </div>
+    </div>`).join('');
+}
+load();
+setInterval(load, 8000);
+</script>
+</body>
+</html>

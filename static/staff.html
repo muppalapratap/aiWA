@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Staff Dashboard — JP Neuro Medical Center</title>
+<link rel="icon" type="image/svg+xml" href="/static/logo.svg">
+<style>
+  * { box-sizing: border-box; margin: 0; font-family: 'Segoe UI', Arial, sans-serif; }
+  body { background: #f0f2f5; padding: 24px; color: #222; }
+  h1 { font-size: 22px; color: #008069; margin-bottom: 4px; }
+  .sub { color: #667781; font-size: 13px; margin-bottom: 20px; }
+  .cards { display: flex; gap: 14px; margin-bottom: 24px; flex-wrap: wrap; }
+  .card { background: #fff; border-radius: 12px; padding: 16px 22px; min-width: 130px;
+          box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .card .num { font-size: 30px; font-weight: 700; }
+  .card .lbl { font-size: 12px; color: #667781; text-transform: uppercase; letter-spacing: .5px; }
+  .c-total .num { color: #008069; } .c-confirmed .num { color: #1a7f37; }
+  .c-pending .num { color: #b58a00; } .c-cancelled .num { color: #c62828; }
+  h2 { font-size: 15px; margin: 18px 0 8px; color: #333; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 10px;
+          overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  th, td { padding: 10px 12px; text-align: left; font-size: 13px; border-bottom: 1px solid #f0f0f0; }
+  th { background: #008069; color: #fff; font-weight: 600; }
+  .st { padding: 2px 10px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+  .st.confirmed { background: #d3f7d3; color: #1a7f37; }
+  .st.pending { background: #fff3cd; color: #b58a00; }
+  .st.cancelled { background: #ffe0e0; color: #c62828; }
+  button { padding: 5px 12px; border: none; border-radius: 6px; cursor: pointer; font-size: 12px; margin-right: 6px; }
+  .confirm { background: #1a7f37; color: #fff; } .cancel { background: #c62828; color: #fff; }
+  .empty { color: #999; font-size: 13px; padding: 14px; }
+  .note { background: #e7f6ef; border-left: 4px solid #008069; padding: 10px 14px; border-radius: 6px;
+          font-size: 13px; margin-bottom: 18px; }
+</style>
+</head>
+<body>
+<h1><img src="/static/logo.svg" alt="JP" style="width:34px;vertical-align:middle;margin-right:8px">Staff Dashboard — JP Neuro Medical Centre</h1>
+<div class="sub" id="dateLine"></div>
+<div class="note">Confirming or cancelling a booking automatically sends a WhatsApp message to the patient 📲 (watch it appear in the simulator chat).</div>
+
+<div class="cards">
+  <div class="card c-total"><div class="num" id="nTotal">–</div><div class="lbl">Today's bookings</div></div>
+  <div class="card c-confirmed"><div class="num" id="nConfirmed">–</div><div class="lbl">Confirmed</div></div>
+  <div class="card c-pending"><div class="num" id="nPending">–</div><div class="lbl">Pending</div></div>
+  <div class="card c-cancelled"><div class="num" id="nCancelled">–</div><div class="lbl">Cancelled</div></div>
+</div>
+
+<h2>⏳ Pending bookings (all dates) — action needed</h2>
+<table><thead><tr><th>ID</th><th>Patient</th><th>Phone</th><th>Doctor</th><th>Date</th><th>Time</th><th>Health issue</th><th>Action</th></tr></thead>
+<tbody id="pendingBody"></tbody></table>
+
+<h2>📅 Today's appointments</h2>
+<table><thead><tr><th>ID</th><th>Patient</th><th>Doctor</th><th>Time</th><th>Health issue</th><th>Status</th></tr></thead>
+<tbody id="todayBody"></tbody></table>
+
+<h2>❌ Recent cancellations</h2>
+<table><thead><tr><th>ID</th><th>Patient</th><th>Doctor</th><th>Date</th><th>Time</th></tr></thead>
+<tbody id="cancelBody"></tbody></table>
+
+<script>
+async function load() {
+  const r = await fetch('/api/staff/summary');
+  const d = await r.json();
+  document.getElementById('dateLine').textContent = 'Overview for ' + d.date + ' · auto-refreshes every 5s';
+  nTotal.textContent = d.counts.total; nConfirmed.textContent = d.counts.confirmed;
+  nPending.textContent = d.counts.pending; nCancelled.textContent = d.counts.cancelled;
+
+  pendingBody.innerHTML = d.all_pending.map(a =>
+    `<tr><td>${a.id}</td><td>${a.patient_name}</td><td>${a.phone}</td><td>${a.doctor}</td>
+     <td>${a.date}</td><td>${a.time}</td><td>${a.health_issue}</td>
+     <td><button class="confirm" onclick="act('${a.id}','confirmed')">✔ Confirm</button>
+         <button class="cancel" onclick="act('${a.id}','cancelled')">✖ Cancel</button></td></tr>`
+  ).join('') || '<tr><td colspan="8" class="empty">No pending bookings 🎉</td></tr>';
+
+  todayBody.innerHTML = d.today.map(a =>
+    `<tr><td>${a.id}</td><td>${a.patient_name}</td><td>${a.doctor}</td><td>${a.time}</td>
+     <td>${a.health_issue}</td><td><span class="st ${a.status}">${a.status}</span></td></tr>`
+  ).join('') || '<tr><td colspan="6" class="empty">No appointments today.</td></tr>';
+
+  cancelBody.innerHTML = d.recent_cancellations.map(a =>
+    `<tr><td>${a.id}</td><td>${a.patient_name}</td><td>${a.doctor}</td><td>${a.date}</td><td>${a.time}</td></tr>`
+  ).join('') || '<tr><td colspan="5" class="empty">No cancellations.</td></tr>';
+}
+async function act(id, action) {
+  await fetch('/api/staff/confirm', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({appointment_id: id, action})});
+  load();
+}
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>
