@@ -236,6 +236,23 @@ class Agent:
             state["step"] = next_step
             return msg
 
+        def remember_requested_slot(value):
+            """Keep a date/time mentioned in an early natural-language request."""
+            parsed = self._parse_slot_input(value, None)
+            if parsed:
+                data["requested_date"], data["requested_time"] = parsed
+
+        def choose_doctor(value):
+            doc = db.find_doctor(value)
+            if doc:
+                return doc
+            value = value.lower()
+            if "tirupati" in value:
+                return db.find_doctor("tirupati")
+            if "puttur" in value:
+                return db.find_doctor("puttur")
+            return None
+
         if any(w in t for w in ("emergency", "urgent", "accident", "unconscious")):
             return ("🚨 If this is an emergency, please call us right away on "
                     "*+91 93913 98245* and come to the hospital immediately — "
@@ -266,6 +283,7 @@ class Agent:
 
         if step == "start":
             if any(w in t for w in ("book", "appointment", "slot", "doctor", "consult", "pain", "headache", "migraine")):
+                remember_requested_slot(text)
                 greeting = f"Hi {patient['name'].split()[0]}! 😊 Great to hear from you again." if patient \
                     else "Welcome to JP Neuro Medical Center! 😊"
                 return go("ask_issue", f"{greeting} I'd be happy to help you book an appointment. Could you tell me what health issue you're facing?")
@@ -278,10 +296,25 @@ class Agent:
             docs = "\n".join(f"• {d['name']} — {d['specialty']}" for d in db.get_doctors())
             return go("ask_doctor", f"Thank you for sharing 💙 *Dr. M. Jayaprakash* (MD General Medicine, DM Neurology) can help you with that.\n\n{docs}\n\nWould you like *Tirupati* (Mon–Sat) or the *Puttur* Sunday clinic?")
         if step == "ask_doctor":
-            doc = db.find_doctor(text)
+            remember_requested_slot(text)
+            doc = choose_doctor(text)
             if not doc:
                 return "Hmm, I couldn't match that 🤔 Could you try again? (e.g. *Dr. Jayaprakash Tirupati* or *Puttur* for the Sunday clinic)"
             data["doctor"] = doc["name"]
+            if data.get("requested_date") and data.get("requested_time"):
+                requested_date, requested_time = data["requested_date"], data["requested_time"]
+                check = db.available_slots(doc["name"], requested_date)
+                if check.get("slots") and requested_time in check["slots"]:
+                    data["date"], data["time"] = requested_date, requested_time
+                    if patient:
+                        data["name"] = patient["name"]
+                    if data.get("name"):
+                        return go("confirm", self._confirm_msg(data))
+                    return go("ask_name", "Almost done! May I have your full name, please?")
+                if check.get("slots"):
+                    return go("ask_slot", f"I found {doc['name']} on {requested_date}, but {requested_time} is not free. Available times: {', '.join(check['slots'])}\n\nWhich time works for you?")
+                note = check.get("note") or check.get("error") or "There are no slots on that date."
+                return go("ask_slot", f"{doc['name']} is not available on {requested_date}. {note}\n\nPlease choose another date and time.")
             avail = db.next_available_days(doc["name"])
             days = "\n".join(f"• {u['day']} {u['date']}: {', '.join(u['slots'][:4])}" for u in avail["upcoming"])
             return go("ask_slot", f"{doc['name']} is available on:\n{days}\n\nWhich date and time works for you? (e.g. *{avail['upcoming'][0]['date']} {avail['upcoming'][0]['slots'][0]}*)")
@@ -352,7 +385,14 @@ class Agent:
         (using the previously mentioned date). Returns (date, 'HH:MM') or None."""
         t = text.strip().lower()
         m = re.search(r"\d{4}-\d{2}-\d{2}", t)
-        date_part = m.group(0) if m else default_date
+        if m:
+            date_part = m.group(0)
+        elif re.search(r"\btomorrow\b", t):
+            date_part = (date.today() + timedelta(days=1)).isoformat()
+        elif re.search(r"\btoday\b", t):
+            date_part = date.today().isoformat()
+        else:
+            date_part = default_date
         if m:
             t = t.replace(m.group(0), " ")
         tm = re.search(r"(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?", t)

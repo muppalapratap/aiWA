@@ -3,6 +3,7 @@ import csv
 import base64
 import hashlib
 import os
+import re
 import secrets
 import threading
 from datetime import datetime, date, timedelta
@@ -18,8 +19,9 @@ APPROVALS = os.path.join(DATA_DIR, "approval_requests.csv")
 
 DAY_ABBR = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
-SUPABASE_URL = os.environ.get("SUPABASE_URL")
-SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
+# Support both the Python-specific names and Vercel/Supabase integration names.
+SUPABASE_URL = os.environ.get("SUPABASE_URL") or os.environ.get("NEXT_PUBLIC_SUPABASE_URL")
+SUPABASE_KEY = os.environ.get("SUPABASE_KEY") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
 
 supabase = None
 if SUPABASE_URL and SUPABASE_KEY:
@@ -78,9 +80,15 @@ def get_doctors():
     return _read(DOCTORS)
 
 def find_doctor(query):
-    q = query.lower().replace("dr.", "").replace("dr ", "").strip()
+    # People naturally type variants such as "Dr Jayaprakash Tirupati" while
+    # the stored name includes the middle initial and parentheses.  Match the
+    # meaningful words instead of requiring one exact, contiguous substring.
+    q = re.sub(r"[^a-z0-9]+", " ", query.lower().replace("dr.", "").replace("dr ", " ")).strip()
+    query_words = {word for word in q.split() if len(word) > 1}
     for d in get_doctors():
-        if q in d["name"].lower() or q in d["specialty"].lower():
+        searchable = f"{d['name']} {d['specialty']}"
+        words = set(re.sub(r"[^a-z0-9]+", " ", searchable.lower()).split())
+        if q in re.sub(r"[^a-z0-9]+", " ", searchable.lower()) or (query_words and query_words.issubset(words)):
             return d
     return None
 
