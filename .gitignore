@@ -6,3 +6,4 @@ venv/
 supabase/.temp/
 ~$*
 .vercel
+data/appointments.csv
