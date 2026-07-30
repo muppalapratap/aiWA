@@ -17,8 +17,10 @@ from fastapi import FastAPI, Request, Depends, Form, HTTPException
 from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from jose import jwt, JWTError
 
 import db
+from mailer import send_email
 from agent import Agent, StaffAgent
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -26,8 +28,34 @@ app = FastAPI(title="JP Neuro Hospital WhatsApp Assistant")
 agent = Agent()
 staff_agent = StaffAgent()
 
+if os.getenv("JP_ADMIN_PASSWORD"):
+    db.bootstrap_admin(
+        os.getenv("JP_ADMIN_USER", "admin"),
+        os.getenv("JP_ADMIN_EMAIL", "muppala.pratap@gmail.com"),
+        os.environ["JP_ADMIN_PASSWORD"],
+    )
+
+if os.getenv("STAFF_SUPER_USER") and os.getenv("STAFF_SUPER_USER_PASSWORD"):
+    db.bootstrap_user(
+        os.environ["STAFF_SUPER_USER"],
+        os.getenv("STAFF_SUPER_USER_EMAIL", f"{os.environ['STAFF_SUPER_USER']}@local.invalid"),
+        os.environ["STAFF_SUPER_USER_PASSWORD"],
+        "staff",
+    )
+
+if os.getenv("DR_USER_NAME") and os.getenv("DR_USER_PASSWORD"):
+    db.bootstrap_user(
+        os.environ["DR_USER_NAME"],
+        os.getenv("DR_USER_EMAIL", f"{os.environ['DR_USER_NAME']}@local.invalid"),
+        os.environ["DR_USER_PASSWORD"],
+        "doctor",
+    )
+
 # outbound notifications queue: phone -> [messages]  (simulates WhatsApp send API)
 outbox = defaultdict(list)
+AUTH_SECRET = os.environ.get("AUTH_SECRET", "development-only-change-me")
+AUTH_ALGORITHM = "HS256"
+ADMIN_NOTIFICATION_EMAIL = os.getenv("ADMIN_NOTIFICATION_EMAIL", "muppala.pratap@gmail.com")
 
 class InMsg(BaseModel):
     phone: str
@@ -45,45 +73,68 @@ class ResetPwdReq(BaseModel):
     username: str
     new_password: str
 
+class ApprovalReq(BaseModel):
+    decision: str
+
 # --- Authentication Dependency ---
 def check_auth(request: Request):
     token = request.cookies.get("auth_token")
-    if not token or token not in ["staff_session", "doctor_session", "admin_session"]:
+    if not token:
         raise HTTPException(status_code=401, detail="Unauthorized")
-    return token
+    try:
+        user = jwt.decode(token, AUTH_SECRET, algorithms=[AUTH_ALGORITHM])
+    except JWTError:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    if not user.get("username") or user.get("role") not in ("staff", "doctor", "admin"):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    return user
 
 def check_admin(request: Request):
-    token = request.cookies.get("auth_token")
-    if token != "admin_session":
+    user = check_auth(request)
+    if user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Admin only")
-    return token
+    return user
 
 def check_auth_redirect(request: Request, required_roles=None):
-    token = request.cookies.get("auth_token")
-    if not token:
+    try:
+        user = check_auth(request)
+    except HTTPException:
         return False
-    role = token.replace("_session", "")
-    if required_roles and role not in required_roles:
+    if required_roles and user["role"] not in required_roles:
         return False
     return True
 
 @app.post("/api/signup")
-def signup(username: str = Form(...), password: str = Form(...), role: str = Form(...)):
+def signup(username: str = Form(...), email: str = Form(...), password: str = Form(...), role: str = Form(...)):
     if role not in ["staff", "doctor"]:
         raise HTTPException(status_code=400, detail="Invalid role")
-    res = db.create_user(username, password, role)
+    username = username.strip().lower()
+    if not username.replace("_", "").isalnum() or len(username) < 3:
+        raise HTTPException(status_code=400, detail="Use a 3+ character username with letters, numbers, or underscores.")
+    res = db.create_user(username, email, password, role)
     if res.get("error"):
         raise HTTPException(status_code=400, detail=res["error"])
-    return {"ok": True}
+    target = "a doctor" if role == "staff" else "an administrator"
+    send_email(email, "JP Neuro account request received", f"Hi {username},\n\nYour {role} account request was sent to {target} for approval. We will email you when it is approved.\n\nJP Neuro Medical Centre")
+    if role == "doctor":
+        send_email(ADMIN_NOTIFICATION_EMAIL, "Doctor approval required", f"A doctor account request from {username} ({email}) is waiting for your approval in the JP Neuro admin dashboard.")
+    else:
+        for approver in db.get_all_users():
+            if approver.get("role") == "doctor" and approver.get("status") == "approved" and approver.get("email"):
+                send_email(approver["email"], "Staff approval required", f"A staff account request from {username} ({email}) is waiting for approval in the JP Neuro doctor dashboard.")
+    return {"ok": True, "message": f"Request sent to {target} for approval."}
 
 @app.post("/api/login")
 def login(username: str = Form(...), password: str = Form(...)):
     user = db.verify_login(username, password)
     if not user:
         raise HTTPException(status_code=401, detail="Invalid credentials")
+    if user.get("error"):
+        raise HTTPException(status_code=403, detail=user["error"])
     
     response = JSONResponse({"ok": True, "role": user["role"]})
-    response.set_cookie(key="auth_token", value=f"{user['role']}_session", httponly=True)
+    token = jwt.encode({"username": user["username"], "role": user["role"]}, AUTH_SECRET, algorithm=AUTH_ALGORITHM)
+    response.set_cookie(key="auth_token", value=token, httponly=True, samesite="lax", secure=bool(os.getenv("VERCEL")), max_age=60 * 60 * 8)
     return response
 
 @app.post("/api/logout")
@@ -91,6 +142,28 @@ def logout():
     response = JSONResponse({"ok": True})
     response.delete_cookie("auth_token")
     return response
+
+@app.get("/api/approval-requests")
+def approval_requests(user=Depends(check_auth)):
+    if user["role"] not in ("doctor", "admin"):
+        raise HTTPException(status_code=403, detail="Approver access required")
+    return {"requests": db.get_approval_requests("admin" if user["role"] == "admin" else "doctor")}
+
+@app.post("/api/approval-requests/{request_id}")
+def resolve_approval_request(request_id: str, action: ApprovalReq, user=Depends(check_auth)):
+    target_role = "admin" if user["role"] == "admin" else "doctor" if user["role"] == "doctor" else None
+    if not target_role:
+        raise HTTPException(status_code=403, detail="Approver access required")
+    request = next((r for r in db.get_approval_requests(target_role) if r["id"] == request_id), None)
+    if not request:
+        raise HTTPException(status_code=404, detail="Approval request not found")
+    result = db.resolve_approval(request_id, action.decision, user["username"])
+    if result.get("error"):
+        raise HTTPException(status_code=400, detail=result["error"])
+    applicant = result["user"]
+    verdict = "approved" if action.decision == "approved" else "declined"
+    send_email(applicant["email"], f"JP Neuro account {verdict}", f"Hi {applicant['username']},\n\nYour {applicant['role']} account request has been {verdict}." + (" You can now sign in." if verdict == "approved" else " Please contact an administrator if you need help."))
+    return {"ok": True}
 
 @app.get("/login")
 def login_page():
@@ -215,6 +288,10 @@ def admin_reset_password(req: ResetPwdReq):
     res = db.reset_password(req.username, req.new_password)
     if res.get("error"):
         raise HTTPException(status_code=400, detail=res["error"])
+    user = next((u for u in db.get_all_users() if u["username"] == req.username), None)
+    if user and user.get("email"):
+        send_email(user["email"], "JP Neuro password reset", "An administrator reset your password. Contact the administrator securely if you need the new sign-in password.")
+    send_email(ADMIN_NOTIFICATION_EMAIL, "JP Neuro password reset completed", f"Password reset completed for user: {req.username}.")
     return {"ok": True}
 
 @app.get("/staff")

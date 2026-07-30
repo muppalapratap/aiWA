@@ -1,6 +1,9 @@
 """Database layer for JP Neuro Hospital assistant (Supabase + CSV fallback)."""
 import csv
+import base64
+import hashlib
 import os
+import secrets
 import threading
 from datetime import datetime, date, timedelta
 
@@ -11,6 +14,7 @@ PATIENTS = os.path.join(DATA_DIR, "patients.csv")
 APPOINTMENTS = os.path.join(DATA_DIR, "appointments.csv")
 DOCTORS = os.path.join(DATA_DIR, "doctors.csv")
 USERS = os.path.join(DATA_DIR, "users.csv")
+APPROVALS = os.path.join(DATA_DIR, "approval_requests.csv")
 
 DAY_ABBR = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
@@ -232,60 +236,135 @@ def set_status(apt_id, status):
     return None
 
 # ---------- users ----------
+USER_FIELDS = ["username", "email", "password_hash", "role", "status", "created_at", "approved_at"]
+APPROVAL_FIELDS = ["id", "username", "requested_role", "target_role", "status", "created_at", "resolved_at", "resolved_by"]
+
+def _hash_password(password, salt=None):
+    salt = salt or secrets.token_bytes(16)
+    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 310000)
+    return base64.b64encode(salt + digest).decode()
+
+def _password_matches(password, stored):
+    # Supports existing development CSV accounts once; reset them from admin afterwards.
+    if not stored or "$" not in stored and len(stored) < 60:
+        return secrets.compare_digest(password, stored or "")
+    raw = base64.b64decode(stored.encode())
+    return secrets.compare_digest(raw[16:], hashlib.pbkdf2_hmac("sha256", password.encode(), raw[:16], 310000))
+
+def _safe_user(user):
+    return {k: v for k, v in user.items() if k not in ("password", "password_hash")}
+
+def _csv_users():
+    users = _read(USERS) if os.path.exists(USERS) else []
+    for user in users:
+        user.setdefault("email", f"{user['username']}@local.invalid")
+        if "password_hash" not in user:
+            user["password_hash"] = _hash_password(user.pop("password", ""))
+        user.setdefault("status", "approved")
+        user.setdefault("created_at", "")
+        user.setdefault("approved_at", "")
+    return users
+
 def get_all_users():
     if supabase:
-        res = supabase.table("users").select("*").execute()
-        return res.data
-    if os.path.exists(USERS):
-        return _read(USERS)
-    return []
+        return [_safe_user(u) for u in supabase.table("users").select("*").execute().data]
+    return [_safe_user(u) for u in _csv_users()]
+
+def _get_user(username):
+    if supabase:
+        result = supabase.table("users").select("*").eq("username", username).execute().data
+        return result[0] if result else None
+    return next((u for u in _csv_users() if u["username"] == username), None)
 
 def verify_login(username, password):
-    if supabase:
-        res = supabase.table("users").select("*").eq("username", username).eq("password", password).execute()
-        return res.data[0] if res.data else None
-    for u in get_all_users():
-        if u["username"] == username and u["password"] == password:
-            return u
-    return None
+    user = _get_user(username)
+    if not user or not _password_matches(password, user.get("password_hash") or user.get("password")):
+        return None
+    if user.get("status", "approved") != "approved":
+        return {"error": "Your account is awaiting approval."}
+    return _safe_user(user)
 
-def create_user(username, password, role):
+def create_user(username, email, password, role):
     with _LOCK:
+        if _get_user(username): return {"error": "Username already exists."}
+        if len(password) < 10: return {"error": "Use a password with at least 10 characters."}
+        now = datetime.now().isoformat(timespec="seconds")
+        user = {"username": username, "email": email.lower(), "password_hash": _hash_password(password),
+                "role": role, "status": "pending", "created_at": now, "approved_at": ""}
+        request = {"id": f"REQ-{secrets.token_hex(5).upper()}", "username": username,
+                   "requested_role": role, "target_role": "doctor" if role == "staff" else "admin",
+                   "status": "pending", "created_at": now, "resolved_at": "", "resolved_by": ""}
         if supabase:
-            res = supabase.table("users").select("*").eq("username", username).execute()
-            if res.data:
-                return {"error": "Username already exists."}
-            supabase.table("users").insert({"username": username, "password": password, "role": role}).execute()
-            return {"success": True}
-        
-        users = get_all_users()
-        if any(u["username"] == username for u in users):
-            return {"error": "Username already exists."}
-        users.append({"username": username, "password": password, "role": role})
-        _write(USERS, users, ["username", "password", "role"])
+            supabase.table("users").insert(user).execute(); supabase.table("approval_requests").insert(request).execute()
+        else:
+            rows = _csv_users(); rows.append(user); _write(USERS, rows, USER_FIELDS)
+            requests = _read(APPROVALS) if os.path.exists(APPROVALS) else []; requests.append(request); _write(APPROVALS, requests, APPROVAL_FIELDS)
+        return {"success": True, "approval_request": request}
+
+def bootstrap_user(username, email, password, role):
+    """Create an approved operational account from server environment variables only."""
+    with _LOCK:
+        now = datetime.now().isoformat(timespec="seconds")
+        user = {"username": username, "email": email, "password_hash": _hash_password(password), "role": role, "status": "approved", "created_at": now, "approved_at": now}
+        existing = _get_user(username)
+        if supabase:
+            if existing: supabase.table("users").update({"email": email, "password_hash": user["password_hash"], "role": role, "status": "approved", "approved_at": now}).eq("username", username).execute()
+            else: supabase.table("users").insert(user).execute()
+        else:
+            rows = _csv_users()
+            if existing:
+                for row in rows:
+                    if row["username"] == username: row.update(user)
+            else: rows.append(user)
+            _write(USERS, rows, USER_FIELDS)
         return {"success": True}
+
+def bootstrap_admin(username, email, password):
+    return bootstrap_user(username, email, password, "admin")
+
+def get_approval_requests(target_role=None):
+    if supabase:
+        query = supabase.table("approval_requests").select("*").eq("status", "pending")
+        if target_role: query = query.eq("target_role", target_role)
+        return query.execute().data
+    rows = _read(APPROVALS) if os.path.exists(APPROVALS) else []
+    return [r for r in rows if r["status"] == "pending" and (not target_role or r["target_role"] == target_role)]
+
+def resolve_approval(request_id, decision, resolved_by):
+    with _LOCK:
+        if decision not in ("approved", "rejected"): return {"error": "Invalid decision."}
+        if supabase:
+            found = supabase.table("approval_requests").select("*").eq("id", request_id).execute().data
+            if not found: return {"error": "Approval request not found."}
+            request = found[0]; now = datetime.now().isoformat(timespec="seconds")
+            supabase.table("approval_requests").update({"status": decision, "resolved_by": resolved_by, "resolved_at": now}).eq("id", request_id).execute()
+            update = {"status": decision, "approved_at": now if decision == "approved" else None}
+            supabase.table("users").update(update).eq("username", request["username"]).execute()
+            return {"success": True, "request": request, "user": _get_user(request["username"])}
+        rows = _read(APPROVALS) if os.path.exists(APPROVALS) else []
+        request = next((r for r in rows if r["id"] == request_id and r["status"] == "pending"), None)
+        if not request: return {"error": "Approval request not found."}
+        now = datetime.now().isoformat(timespec="seconds"); request.update({"status": decision, "resolved_by": resolved_by, "resolved_at": now}); _write(APPROVALS, rows, APPROVAL_FIELDS)
+        users = _csv_users()
+        for user in users:
+            if user["username"] == request["username"]: user.update({"status": decision, "approved_at": now if decision == "approved" else ""}); target = user; break
+        _write(USERS, users, USER_FIELDS)
+        return {"success": True, "request": request, "user": target}
 
 def delete_user(username):
     with _LOCK:
-        if supabase:
-            supabase.table("users").delete().eq("username", username).execute()
-            return {"success": True}
-        
-        users = get_all_users()
-        new_users = [u for u in users if u["username"] != username]
-        _write(USERS, new_users, ["username", "password", "role"])
+        if supabase: supabase.table("users").delete().eq("username", username).execute()
+        else: _write(USERS, [u for u in _csv_users() if u["username"] != username], USER_FIELDS)
         return {"success": True}
 
 def reset_password(username, new_password):
+    if len(new_password) < 10: return {"error": "Use a password with at least 10 characters."}
     with _LOCK:
-        if supabase:
-            supabase.table("users").update({"password": new_password}).eq("username", username).execute()
-            return {"success": True}
-            
-        users = get_all_users()
-        for u in users:
-            if u["username"] == username:
-                u["password"] = new_password
-                break
-        _write(USERS, users, ["username", "password", "role"])
+        if not _get_user(username): return {"error": "User not found."}
+        if supabase: supabase.table("users").update({"password_hash": _hash_password(new_password)}).eq("username", username).execute()
+        else:
+            users = _csv_users()
+            for user in users:
+                if user["username"] == username: user.pop("password", None); user["password_hash"] = _hash_password(new_password)
+            _write(USERS, users, USER_FIELDS)
         return {"success": True}

@@ -44,6 +44,10 @@
 <h1><img src="/static/logo.svg" alt="JP" style="width:34px;vertical-align:middle;margin-right:8px">Doctor Overview — Dr. M. Jayaprakash</h1>
 <div class="sub" id="dateLine"></div>
 <div class="calendar-wrapper">
+  <div class="calendar-header"><h2 style="margin:0">Staff account approvals</h2><button onclick="logout()">Sign out</button></div>
+  <div id="approvalList" class="hint">Loading pending staff requests…</div>
+</div>
+<div class="calendar-wrapper">
   <div class="calendar-header">
     <button onclick="changeMonth(-1)">&#8592; Prev</button>
     <h2 id="calendarMonthLabel" style="margin:0;"></h2>
@@ -131,6 +135,21 @@ async function load() {
 }
 loadCalendar();
 load();
+async function loadApprovals() {
+  const r = await fetch('/api/approval-requests');
+  if (!r.ok) return;
+  const {requests} = await r.json();
+  document.getElementById('approvalList').innerHTML = requests.length ? requests.map(x =>
+    `<div class="apt"><b>${esc(x.username)}</b> requested staff access<br><button onclick="resolveApproval('${x.id}','approved')">Approve</button> <button onclick="resolveApproval('${x.id}','rejected')">Decline</button></div>`).join('')
+    : 'No pending staff access requests.';
+}
+async function resolveApproval(id, decision) {
+  const r = await fetch('/api/approval-requests/' + id, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({decision})});
+  if (!r.ok) alert('Unable to update approval request.');
+  loadApprovals();
+}
+async function logout() { await fetch('/api/logout',{method:'POST'}); location.href='/login'; }
+loadApprovals();
 setInterval(() => { load(); loadCalendar(); }, 8000);
 </script>
 <!-- AI Chat Widget -->

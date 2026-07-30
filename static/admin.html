@@ -94,6 +94,11 @@
 </div>
 
 <div class="card">
+    <h2>Doctor registration approvals</h2>
+    <table>
+        <thead><tr><th>Username</th><th>Role</th><th>Requested</th><th>Action</th></tr></thead>
+        <tbody id="approvalTable"><tr><td colspan="4">Loading…</td></tr></tbody>
+    </table>
     <h2>Registered Users</h2>
     <table>
         <thead>
@@ -136,6 +141,25 @@ async function loadUsers() {
     });
 }
 
+async function loadApprovals() {
+    const res = await fetch('/api/approval-requests');
+    if (!res.ok) return;
+    const body = document.getElementById('approvalTable');
+    const data = await res.json();
+    body.innerHTML = data.requests.length ? data.requests.map(r => `
+        <tr><td>${r.username}</td><td>${r.requested_role}</td><td>${new Date(r.created_at).toLocaleString()}</td>
+        <td><button class="btn btn-reset" onclick="approveRequest('${r.id}', 'approved')">Approve</button>
+        <button class="btn btn-delete" onclick="approveRequest('${r.id}', 'rejected')">Decline</button></td></tr>`).join('')
+        : '<tr><td colspan="4"><em>No pending doctor requests.</em></td></tr>';
+}
+
+async function approveRequest(id, decision) {
+    if (!confirm(`Mark this request as ${decision}?`)) return;
+    const res = await fetch(`/api/approval-requests/${id}`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({decision}) });
+    if (!res.ok) alert('Unable to update the request.');
+    loadApprovals(); loadUsers();
+}
+
 async function deleteUser(username) {
     if (!confirm(`Are you sure you want to delete user '${username}'?`)) return;
     
@@ -170,6 +194,7 @@ async function logout() {
 }
 
 loadUsers();
+loadApprovals();
 </script>
 
 </body>

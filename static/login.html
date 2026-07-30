@@ -125,12 +125,16 @@
             <input type="text" id="signupUsername" required placeholder="Choose a username">
         </div>
         <div class="input-group">
+            <label>Work email</label>
+            <input type="email" id="signupEmail" required placeholder="name@hospital.com">
+        </div>
+        <div class="input-group">
             <label>Password</label>
-            <input type="password" id="signupPassword" required placeholder="Choose a password">
+            <input type="password" id="signupPassword" required minlength="10" placeholder="At least 10 characters">
         </div>
         <button type="submit">Sign Up</button>
         <div id="signupError" class="error">Username already exists.</div>
-        <div id="signupSuccess" class="success">Account created! You can now log in.</div>
+        <div id="signupSuccess" class="success">Request sent for approval. We will email you when it is approved.</div>
         <a class="toggle-link" onclick="toggleView('login')">Back to Login</a>
     </form>
 </div>
@@ -177,6 +181,7 @@ async function submitSignup() {
     const formData = new FormData();
     formData.append('role', document.getElementById('signupRole').value);
     formData.append('username', document.getElementById('signupUsername').value);
+    formData.append('email', document.getElementById('signupEmail').value);
     formData.append('password', document.getElementById('signupPassword').value);
 
     try {
@@ -184,6 +189,7 @@ async function submitSignup() {
         if (response.ok) {
             successMsg.style.display = 'block';
             document.getElementById('signupUsername').value = '';
+            document.getElementById('signupEmail').value = '';
             document.getElementById('signupPassword').value = '';
         } else {
             const err = await response.json();

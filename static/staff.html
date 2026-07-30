@@ -42,21 +42,46 @@
   .day-number { font-size: 13px; font-weight: 600; color: #333; margin-bottom: 4px; }
   .day-count { font-size: 11px; color: #667781; }
   .day-count.has-apts { color: #008069; font-weight: 600; }
+  :root { --ink:#17324d; --brand:#087f6a; --brand-soft:#e8f7f1; --canvas:#f5f7fb; --line:#e4eaf0; }
+  body { background:var(--canvas); color:var(--ink); padding:28px 36px; }
+  h1 { color:var(--ink); } .note { background:var(--brand-soft); border-left-color:var(--brand); }
+  .workspace { display:grid; grid-template-columns:330px minmax(0,1fr); gap:22px; align-items:start; }
+  .calendar-panel { position:sticky; top:18px; background:#fff; border:1px solid var(--line); border-radius:16px; padding:16px; box-shadow:0 8px 24px rgba(22,50,79,.06); }
+  .calendar-wrapper { margin:0; padding:0; box-shadow:none; background:transparent; }
+  .calendar-grid { gap:3px; } .day-label { font-size:9px; }
+  .day-cell { min-height:38px; padding:5px; border-radius:7px; position:relative; }
+  .day-cell:hover { background:var(--brand-soft); border-color:var(--brand); }
+  .day-cell[data-tip]:hover:after { content:attr(data-tip); position:absolute; z-index:5; left:50%; bottom:calc(100% + 7px); transform:translateX(-50%); width:max-content; max-width:180px; padding:7px 9px; border-radius:8px; background:var(--ink); color:#fff; font-size:11px; line-height:1.25; box-shadow:0 6px 16px rgba(0,0,0,.18); }
+  .day-number { font-size:12px; margin:0; } .day-count { display:none; }
+  .day-cell.booked { background:#dff5ec; border-color:#9edcc8; }
+  .day-cell.booked .day-count { display:inline-flex; align-items:center; justify-content:center; margin-top:3px; padding:2px 5px; border-radius:999px; background:var(--brand); color:#fff; font-size:9px; line-height:1; }
+  .day-cell.booked .day-number { color:#075e50; }
+  .day-cell.booked:hover { background:#ccefe2; }
+  .day-cell.selected { border:2px solid var(--brand); background:var(--brand-soft); }
+  .details-panel { min-width:0; } .cards { margin:0 0 16px; gap:10px; }
+  .card { flex:1; min-width:120px; border:1px solid var(--line); border-radius:14px; padding:14px 16px; box-shadow:0 4px 12px rgba(22,50,79,.05); }
+  .card .num { font-size:26px; } .card .lbl { font-size:10px; }
+  .quick-tabs { display:flex; gap:8px; margin:4px 0 18px; padding-bottom:10px; border-bottom:1px solid var(--line); }
+  .quick-tabs button { background:#fff; color:var(--ink); border:1px solid var(--line); border-radius:999px; padding:8px 13px; font-weight:700; margin:0; }
+  .quick-tabs button:hover, .quick-tabs button.active { background:var(--brand); color:#fff; border-color:var(--brand); }
+  table { border:1px solid var(--line); border-radius:12px; overflow:hidden; } th { background:var(--ink); }
+  @media (max-width:900px) { body { padding:18px; } .workspace { grid-template-columns:1fr; } .calendar-panel { position:static; } }
 </style>
 </head>
 <body>
 <h1><img src="/static/logo.svg" alt="JP" style="width:34px;vertical-align:middle;margin-right:8px">Staff Dashboard — JP Neuro Medical Centre</h1>
 <div class="sub" id="dateLine"></div>
+<button style="position:absolute;top:24px;right:24px" onclick="logout()">Sign out</button>
 <div class="note">Confirming or cancelling a booking automatically sends a WhatsApp message to the patient 📲 (watch it appear in the simulator chat).</div>
 
-<div class="calendar-wrapper">
+<div class="workspace"><aside class="calendar-panel"><div class="calendar-wrapper">
   <div class="calendar-header">
     <button onclick="changeMonth(-1)">&#8592; Prev</button>
     <h2 id="calendarMonthLabel" style="margin:0;"></h2>
     <button onclick="changeMonth(1)">Next &#8594;</button>
   </div>
   <div class="calendar-grid" id="calendarGrid"></div>
-</div>
+</div></aside><main class="details-panel" id="detailsPanel">
 
 <div class="cards">
   <div class="card c-total"><div class="num" id="nTotal">–</div><div class="lbl">Today's bookings</div></div>
@@ -64,6 +89,7 @@
   <div class="card c-pending"><div class="num" id="nPending">–</div><div class="lbl">Pending</div></div>
   <div class="card c-cancelled"><div class="num" id="nCancelled">–</div><div class="lbl">Cancelled</div></div>
 </div>
+<div class="quick-tabs" aria-label="Appointment views"><button class="active" onclick="jumpTo('todayBody',this)">Selected date</button><button onclick="jumpTo('pendingBody',this)">Pending approvals</button><button onclick="jumpTo('cancelBody',this)">Cancellations</button></div>
 
 <h2>⏳ Pending bookings (all dates) — action needed</h2>
 <table><thead><tr><th>ID</th><th>Patient</th><th>Phone</th><th>Doctor</th><th>Date</th><th>Time</th><th>Health issue</th><th>Action</th></tr></thead>
@@ -75,12 +101,17 @@
 
 <h2>❌ Recent cancellations</h2>
 <table><thead><tr><th>ID</th><th>Patient</th><th>Doctor</th><th>Date</th><th>Time</th></tr></thead>
-<tbody id="cancelBody"></tbody></table>
+<tbody id="cancelBody"></tbody></table></main></div>
 
 <script>
 function esc(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
                   .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+async function logout() { await fetch('/api/logout', {method:'POST'}); window.location.href='/login'; }
+function jumpTo(bodyId, button) {
+  document.querySelectorAll('.quick-tabs button').forEach(x => x.classList.toggle('active', x === button));
+  document.getElementById(bodyId).closest('table').scrollIntoView({behavior:'smooth', block:'start'});
 }
 let currentMonth = new Date();
 let selectedDate = new Date().toISOString().slice(0,10);
@@ -118,9 +149,9 @@ async function loadCalendar() {
     const isSelected = dateStr === selectedDate ? 'selected' : '';
     const hasApts = count > 0 ? 'has-apts' : '';
     grid.innerHTML += `
-      <div class="day-cell ${isSelected}" onclick="selectDate('${dateStr}')">
+      <div class="day-cell ${isSelected} ${count ? 'booked' : ''}" data-tip="${count ? count + ' appointment' + (count===1?'':'s') + ' • Click for details' : 'No appointments • Click to view date'}" onclick="selectDate('${dateStr}')">
         <div class="day-number">${i}</div>
-        <div class="day-count ${hasApts}">${count > 0 ? count + ' apts' : ''}</div>
+        <div class="day-count ${hasApts}">${count > 0 ? count + ' appt' + (count===1?'':'s') : ''}</div>
       </div>
     `;
   }
@@ -130,6 +161,7 @@ function selectDate(dateStr) {
   selectedDate = dateStr;
   loadCalendar();
   load();
+  document.getElementById('detailsPanel').scrollIntoView({behavior:'smooth', block:'start'});
 }
 
 async function load() {
