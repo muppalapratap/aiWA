@@ -76,7 +76,10 @@ def _add_patient(name, phone, age="", known_conditions=""):
 def get_doctors():
     if supabase:
         res = supabase.table("doctors").select("*").execute()
-        return res.data
+        # A newly migrated project has an empty doctors table until seed data
+        # is loaded. Keep the public booking assistant usable from the bundled
+        # clinic catalogue in that case.
+        return res.data or _read(DOCTORS)
     return _read(DOCTORS)
 
 def find_doctor(query):
