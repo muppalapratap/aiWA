@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login - JP Neuro Medical Center</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f0f2f5;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+        .login-card {
+            background: white;
+            padding: 40px;
+            border-radius: 12px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.1);
+            width: 100%;
+            max-width: 400px;
+            text-align: center;
+        }
+        .login-card h2 {
+            margin-top: 0;
+            color: #333;
+            margin-bottom: 30px;
+        }
+        .input-group {
+            margin-bottom: 20px;
+            text-align: left;
+        }
+        .input-group label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: 600;
+            color: #555;
+            font-size: 14px;
+        }
+        .input-group input, .input-group select {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            font-size: 16px;
+            box-sizing: border-box;
+            transition: border-color 0.2s;
+        }
+        .input-group input:focus, .input-group select:focus {
+            border-color: #008069;
+            outline: none;
+        }
+        button {
+            width: 100%;
+            padding: 14px;
+            background: #008069;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        button:hover {
+            background: #006b58;
+        }
+        .error {
+            color: #d32f2f;
+            margin-top: 15px;
+            font-size: 14px;
+            display: none;
+        }
+        .success {
+            color: #008069;
+            margin-top: 15px;
+            font-size: 14px;
+            display: none;
+        }
+        .toggle-link {
+            display: block;
+            margin-top: 20px;
+            color: #008069;
+            text-decoration: none;
+            cursor: pointer;
+        }
+        .toggle-link:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+
+<div class="login-card" id="loginView">
+    <h2>JP Neuro Access</h2>
+    <form onsubmit="event.preventDefault(); submitLogin();">
+        <div class="input-group">
+            <label>Username</label>
+            <input type="text" id="loginUsername" required placeholder="Enter username">
+        </div>
+        <div class="input-group">
+            <label>Password</label>
+            <input type="password" id="loginPassword" required placeholder="Enter password">
+        </div>
+        <button type="submit">Log In</button>
+        <div id="loginError" class="error">Invalid credentials.</div>
+        <a class="toggle-link" onclick="toggleView('signup')">Don't have an account? Sign Up</a>
+    </form>
+</div>
+
+<div class="login-card" id="signupView" style="display: none;">
+    <h2>Register Account</h2>
+    <form onsubmit="event.preventDefault(); submitSignup();">
+        <div class="input-group">
+            <label>Role</label>
+            <select id="signupRole" required>
+                <option value="staff">Staff</option>
+                <option value="doctor">Doctor</option>
+            </select>
+        </div>
+        <div class="input-group">
+            <label>Username</label>
+            <input type="text" id="signupUsername" required placeholder="Choose a username">
+        </div>
+        <div class="input-group">
+            <label>Password</label>
+            <input type="password" id="signupPassword" required placeholder="Choose a password">
+        </div>
+        <button type="submit">Sign Up</button>
+        <div id="signupError" class="error">Username already exists.</div>
+        <div id="signupSuccess" class="success">Account created! You can now log in.</div>
+        <a class="toggle-link" onclick="toggleView('login')">Back to Login</a>
+    </form>
+</div>
+
+<script>
+function toggleView(view) {
+    document.getElementById('loginView').style.display = view === 'login' ? 'block' : 'none';
+    document.getElementById('signupView').style.display = view === 'signup' ? 'block' : 'none';
+    document.getElementById('loginError').style.display = 'none';
+    document.getElementById('signupError').style.display = 'none';
+    document.getElementById('signupSuccess').style.display = 'none';
+}
+
+async function submitLogin() {
+    const errorMsg = document.getElementById('loginError');
+    errorMsg.style.display = 'none';
+    
+    const formData = new FormData();
+    formData.append('username', document.getElementById('loginUsername').value);
+    formData.append('password', document.getElementById('loginPassword').value);
+
+    try {
+        const response = await fetch('/api/login', { method: 'POST', body: formData });
+        if (response.ok) {
+            const data = await response.json();
+            window.location.href = data.role === 'admin' ? '/admin' : '/' + data.role;
+        } else {
+            const err = await response.json();
+            errorMsg.innerText = err.detail || 'Invalid credentials';
+            errorMsg.style.display = 'block';
+        }
+    } catch (e) {
+        errorMsg.innerText = 'Network error. Please try again.';
+        errorMsg.style.display = 'block';
+    }
+}
+
+async function submitSignup() {
+    const errorMsg = document.getElementById('signupError');
+    const successMsg = document.getElementById('signupSuccess');
+    errorMsg.style.display = 'none';
+    successMsg.style.display = 'none';
+    
+    const formData = new FormData();
+    formData.append('role', document.getElementById('signupRole').value);
+    formData.append('username', document.getElementById('signupUsername').value);
+    formData.append('password', document.getElementById('signupPassword').value);
+
+    try {
+        const response = await fetch('/api/signup', { method: 'POST', body: formData });
+        if (response.ok) {
+            successMsg.style.display = 'block';
+            document.getElementById('signupUsername').value = '';
+            document.getElementById('signupPassword').value = '';
+        } else {
+            const err = await response.json();
+            errorMsg.innerText = err.detail || 'Registration failed';
+            errorMsg.style.display = 'block';
+        }
+    } catch (e) {
+        errorMsg.innerText = 'Network error. Please try again.';
+        errorMsg.style.display = 'block';
+    }
+}
+</script>
+
+</body>
+</html>

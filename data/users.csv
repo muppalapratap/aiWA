@@ -1,0 +1,4 @@
+username,password,role
+teststaff,doctor123mypassword,staff
+staff123,staff123,staff
+teststaff2,doctor123mypassword,staff

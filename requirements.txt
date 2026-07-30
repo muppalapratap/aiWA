@@ -1,3 +1,6 @@
 fastapi
 uvicorn
 anthropic
+supabase
+python-jose[cryptography]
+python-multipart

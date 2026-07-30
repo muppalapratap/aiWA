@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard - JP Neuro</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f4f6f8;
+            margin: 0;
+            padding: 20px;
+        }
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: white;
+            padding: 20px 40px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            margin-bottom: 20px;
+        }
+        .header h1 {
+            margin: 0;
+            color: #333;
+        }
+        .links a, .logout {
+            margin-left: 20px;
+            color: #008069;
+            text-decoration: none;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .links a:hover {
+            text-decoration: underline;
+        }
+        .logout { color: #d32f2f; }
+        .card {
+            background: white;
+            padding: 30px;
+            border-radius: 12px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+        }
+        th, td {
+            text-align: left;
+            padding: 15px;
+            border-bottom: 1px solid #eee;
+        }
+        th {
+            background: #fafafa;
+            color: #666;
+            font-weight: 600;
+        }
+        .badge {
+            padding: 4px 8px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: bold;
+            text-transform: uppercase;
+        }
+        .badge.admin { background: #e3f2fd; color: #1565c0; }
+        .badge.staff { background: #e8f5e9; color: #2e7d32; }
+        .badge.doctor { background: #fff3e0; color: #e65100; }
+        
+        .btn {
+            padding: 8px 12px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: bold;
+            font-size: 13px;
+        }
+        .btn-reset { background: #f0f0f0; color: #333; margin-right: 10px; }
+        .btn-reset:hover { background: #e0e0e0; }
+        .btn-delete { background: #ffebee; color: #d32f2f; }
+        .btn-delete:hover { background: #ffcdd2; }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>Admin Control Panel</h1>
+    <div class="links">
+        <a href="/staff" target="_blank">Staff View ↗</a>
+        <a href="/doctor" target="_blank">Doctor View ↗</a>
+        <a class="logout" onclick="logout()">Log Out</a>
+    </div>
+</div>
+
+<div class="card">
+    <h2>Registered Users</h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Username</th>
+                <th>Role</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody id="usersTable">
+            <!-- populated by JS -->
+        </tbody>
+    </table>
+</div>
+
+<script>
+async function loadUsers() {
+    const res = await fetch('/api/admin/users');
+    if (!res.ok) {
+        if (res.status === 401 || res.status === 403) window.location.href = '/login';
+        return;
+    }
+    const data = await res.json();
+    const tbody = document.getElementById('usersTable');
+    tbody.innerHTML = '';
+    
+    data.users.forEach(u => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>${u.username}</td>
+            <td><span class="badge ${u.role}">${u.role}</span></td>
+            <td>
+                ${u.username !== 'admin' ? `
+                    <button class="btn btn-reset" onclick="resetPassword('${u.username}')">Reset Pwd</button>
+                    <button class="btn btn-delete" onclick="deleteUser('${u.username}')">Delete</button>
+                ` : '<em>Master Admin</em>'}
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+async function deleteUser(username) {
+    if (!confirm(`Are you sure you want to delete user '${username}'?`)) return;
+    
+    const res = await fetch(`/api/admin/users/${username}`, { method: 'DELETE' });
+    if (res.ok) {
+        loadUsers();
+    } else {
+        alert('Failed to delete user.');
+    }
+}
+
+async function resetPassword(username) {
+    const newPwd = prompt(`Enter new password for ${username}:`);
+    if (!newPwd) return;
+    
+    const res = await fetch('/api/admin/users/reset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: username, new_password: newPwd })
+    });
+    
+    if (res.ok) {
+        alert('Password reset successfully.');
+    } else {
+        alert('Failed to reset password.');
+    }
+}
+
+async function logout() {
+    await fetch('/api/logout', { method: 'POST' });
+    window.location.href = '/login';
+}
+
+loadUsers();
+</script>
+
+</body>
+</html>

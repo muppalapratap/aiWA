@@ -30,12 +30,33 @@
   .empty { color: #999; font-size: 13px; padding: 14px; }
   .note { background: #e7f6ef; border-left: 4px solid #008069; padding: 10px 14px; border-radius: 6px;
           font-size: 13px; margin-bottom: 18px; }
+  .calendar-wrapper { background: #fff; padding: 16px; border-radius: 12px; margin-bottom: 24px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .calendar-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .calendar-header button { background: #f0f2f5; color: #333; padding: 6px 12px; border-radius: 6px; font-weight: 600; cursor: pointer; border: none; }
+  .calendar-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; }
+  .day-label { text-align: center; font-size: 11px; font-weight: 600; color: #667781; text-transform: uppercase; }
+  .day-cell { border: 1px solid #eee; border-radius: 6px; padding: 8px; min-height: 60px; cursor: pointer; background: #fff; transition: background 0.2s; }
+  .day-cell:hover { background: #f9f9f9; }
+  .day-cell.selected { border: 2px solid #008069; background: #f0fdf7; }
+  .day-cell.empty { background: #fafafa; border: none; cursor: default; }
+  .day-number { font-size: 13px; font-weight: 600; color: #333; margin-bottom: 4px; }
+  .day-count { font-size: 11px; color: #667781; }
+  .day-count.has-apts { color: #008069; font-weight: 600; }
 </style>
 </head>
 <body>
 <h1><img src="/static/logo.svg" alt="JP" style="width:34px;vertical-align:middle;margin-right:8px">Staff Dashboard — JP Neuro Medical Centre</h1>
 <div class="sub" id="dateLine"></div>
 <div class="note">Confirming or cancelling a booking automatically sends a WhatsApp message to the patient 📲 (watch it appear in the simulator chat).</div>
+
+<div class="calendar-wrapper">
+  <div class="calendar-header">
+    <button onclick="changeMonth(-1)">&#8592; Prev</button>
+    <h2 id="calendarMonthLabel" style="margin:0;"></h2>
+    <button onclick="changeMonth(1)">Next &#8594;</button>
+  </div>
+  <div class="calendar-grid" id="calendarGrid"></div>
+</div>
 
 <div class="cards">
   <div class="card c-total"><div class="num" id="nTotal">–</div><div class="lbl">Today's bookings</div></div>
@@ -61,8 +82,58 @@ function esc(s) {
   return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
                   .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
+let currentMonth = new Date();
+let selectedDate = new Date().toISOString().slice(0,10);
+
+function changeMonth(delta) {
+  currentMonth.setMonth(currentMonth.getMonth() + delta);
+  loadCalendar();
+}
+
+async function loadCalendar() {
+  const yyyy = currentMonth.getFullYear();
+  const mm = String(currentMonth.getMonth() + 1).padStart(2, '0');
+  const monthStr = `${yyyy}-${mm}`;
+  document.getElementById('calendarMonthLabel').textContent = currentMonth.toLocaleDateString('default', { month: 'long', year: 'numeric' });
+  
+  const r = await fetch(`/api/calendar/month?month=${monthStr}`);
+  const d = await r.json();
+  
+  const grid = document.getElementById('calendarGrid');
+  grid.innerHTML = '';
+  const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  days.forEach(day => grid.innerHTML += `<div class="day-label">${day}</div>`);
+  
+  const firstDay = new Date(yyyy, currentMonth.getMonth(), 1).getDay();
+  const startOffset = firstDay === 0 ? 6 : firstDay - 1; 
+  const daysInMonth = new Date(yyyy, currentMonth.getMonth() + 1, 0).getDate();
+  
+  for (let i = 0; i < startOffset; i++) {
+    grid.innerHTML += `<div class="day-cell empty"></div>`;
+  }
+  
+  for (let i = 1; i <= daysInMonth; i++) {
+    const dateStr = `${yyyy}-${mm}-${String(i).padStart(2, '0')}`;
+    const count = d.days[dateStr] ? d.days[dateStr].total : 0;
+    const isSelected = dateStr === selectedDate ? 'selected' : '';
+    const hasApts = count > 0 ? 'has-apts' : '';
+    grid.innerHTML += `
+      <div class="day-cell ${isSelected}" onclick="selectDate('${dateStr}')">
+        <div class="day-number">${i}</div>
+        <div class="day-count ${hasApts}">${count > 0 ? count + ' apts' : ''}</div>
+      </div>
+    `;
+  }
+}
+
+function selectDate(dateStr) {
+  selectedDate = dateStr;
+  loadCalendar();
+  load();
+}
+
 async function load() {
-  const r = await fetch('/api/staff/summary');
+  const r = await fetch('/api/staff/summary?day=' + selectedDate);
   const d = await r.json();
   document.getElementById('dateLine').textContent = 'Overview for ' + d.date + ' · auto-refreshes every 5s';
   nTotal.textContent = d.counts.total; nConfirmed.textContent = d.counts.confirmed;
@@ -89,8 +160,96 @@ async function act(id, action) {
     body: JSON.stringify({appointment_id: id, action})});
   load();
 }
+loadCalendar();
 load();
-setInterval(load, 5000);
+setInterval(() => { load(); loadCalendar(); }, 5000);
 </script>
+<!-- AI Chat Widget -->
+<style>
+  .ai-fab { position: fixed; bottom: 30px; right: 30px; width: 60px; height: 60px; background: #008069; border-radius: 50%; box-shadow: 0 4px 12px rgba(0,0,0,.2); display: flex; justify-content: center; align-items: center; cursor: pointer; transition: transform 0.2s, background 0.2s; z-index: 1000; }
+  .ai-fab:hover { transform: scale(1.05); background: #006b58; }
+  .ai-fab svg { width: 32px; height: 32px; fill: #fff; }
+  
+  .ai-chat-window { position: fixed; bottom: 100px; right: 30px; width: 350px; height: 500px; background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px); border-radius: 16px; box-shadow: 0 8px 32px rgba(0,0,0,.15); display: flex; flex-direction: column; opacity: 0; pointer-events: none; transform: translateY(20px); transition: opacity 0.3s, transform 0.3s; z-index: 999; border: 1px solid rgba(0,128,105,0.2); overflow: hidden; }
+  .ai-chat-window.open { opacity: 1; pointer-events: all; transform: translateY(0); }
+  
+  .ai-chat-header { background: #008069; color: #fff; padding: 16px; font-weight: 600; display: flex; align-items: center; gap: 8px; font-size: 15px; }
+  .ai-chat-header svg { width: 20px; height: 20px; fill: #fff; }
+  
+  .ai-chat-body { flex: 1; padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; background: #f0f2f5; }
+  
+  .ai-msg { max-width: 85%; padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 1.4; white-space: pre-wrap; }
+  .ai-msg.user { background: #dcf8c6; align-self: flex-end; border-bottom-right-radius: 4px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  .ai-msg.bot { background: #fff; align-self: flex-start; border-bottom-left-radius: 4px; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+  
+  .ai-chat-input { display: flex; padding: 12px; background: #fff; border-top: 1px solid #eee; }
+  .ai-chat-input input { flex: 1; border: 1px solid #ddd; border-radius: 20px; padding: 8px 16px; outline: none; font-size: 14px; transition: border-color 0.2s; }
+  .ai-chat-input input:focus { border-color: #008069; }
+  .ai-chat-input button { background: #008069; color: #fff; border: none; width: 36px; height: 36px; border-radius: 50%; margin-left: 8px; cursor: pointer; display: flex; justify-content: center; align-items: center; transition: background 0.2s; }
+  .ai-chat-input button:hover { background: #006b58; }
+  .ai-chat-input button svg { width: 18px; height: 18px; fill: #fff; }
+  .ai-typing { font-size: 12px; color: #888; margin-left: 10px; display: none; }
+</style>
+
+<div class="ai-fab" id="aiFab" onclick="toggleChat()">
+  <svg viewBox="0 0 24 24"><path d="M12 2c-4.97 0-9 4.03-9 9v3c0 1.66 1.34 3 3 3h1v3c0 1.1.9 2 2 2h2c1.1 0 2-.9 2-2v-3c0-1.1-.9-2-2-2h-3v-1c0-3.86 3.14-7 7-7s7 3.14 7 7v1h-3c0 1.1-.9 2-2 2v3c0 1.1.9 2 2 2h2c1.1 0 2-.9 2-2v-3h1c1.66 0 3-1.34 3-3v-3c0-4.97-4.03-9-9-9zm3 17v3h-2v-3h2zm-8 3H5v-3h2v3zm4-12c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm0 6c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></svg>
+</div>
+
+<div class="ai-chat-window" id="aiChatWindow">
+  <div class="ai-chat-header">
+    <svg viewBox="0 0 24 24"><path d="M12 2c-4.97 0-9 4.03-9 9v3c0 1.66 1.34 3 3 3h1v3c0 1.1.9 2 2 2h2c1.1 0 2-.9 2-2v-3c0-1.1-.9-2-2-2h-3v-1c0-3.86 3.14-7 7-7s7 3.14 7 7v1h-3c0 1.1-.9 2-2 2v3c0 1.1.9 2 2 2h2c1.1 0 2-.9 2-2v-3h1c1.66 0 3-1.34 3-3v-3c0-4.97-4.03-9-9-9zm3 17v3h-2v-3h2zm-8 3H5v-3h2v3zm4-12c-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4-1.79-4-4-4zm0 6c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z"/></svg>
+    Neura Staff Assistant
+  </div>
+  <div class="ai-chat-body" id="aiChatBody">
+    <div class="ai-msg bot">Hello! I'm your internal AI assistant. You can ask me about today's appointments, doctor schedules, and more.</div>
+  </div>
+  <div class="ai-typing" id="aiTyping">Neura is typing...</div>
+  <div class="ai-chat-input">
+    <input type="text" id="aiInput" placeholder="Ask a question..." onkeypress="if(event.key==='Enter') sendAiMessage()">
+    <button onclick="sendAiMessage()">
+      <svg viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+    </button>
+  </div>
+</div>
+
+<script>
+  function toggleChat() {
+    const win = document.getElementById('aiChatWindow');
+    win.classList.toggle('open');
+    if(win.classList.contains('open')) {
+      document.getElementById('aiInput').focus();
+    }
+  }
+
+  async function sendAiMessage() {
+    const input = document.getElementById('aiInput');
+    const text = input.value.trim();
+    if (!text) return;
+    
+    input.value = '';
+    
+    const body = document.getElementById('aiChatBody');
+    body.innerHTML += `<div class="ai-msg user">${text.replace(/</g, '&lt;')}</div>`;
+    body.scrollTop = body.scrollHeight;
+    
+    document.getElementById('aiTyping').style.display = 'block';
+    
+    try {
+      const r = await fetch('/api/staff/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text, session_id: "user1" })
+      });
+      const data = await r.json();
+      body.innerHTML += `<div class="ai-msg bot">${data.reply.replace(/</g, '&lt;')}</div>`;
+    } catch(e) {
+      body.innerHTML += `<div class="ai-msg bot" style="color:red">Error connecting to assistant.</div>`;
+    }
+    
+    document.getElementById('aiTyping').style.display = 'none';
+    body.scrollTop = body.scrollHeight;
+  }
+</script>
+<!-- End AI Chat Widget -->
 </body>
 </html>

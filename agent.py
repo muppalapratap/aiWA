@@ -69,6 +69,20 @@ TOOLS = [
     },
 ]
 
+STAFF_TOOLS = [
+    {
+        "name": "staff_get_appointments",
+        "description": "Get all appointments for a specific date to answer questions about the schedule.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "date": {"type": "string", "description": "Date in YYYY-MM-DD"}
+            },
+            "required": ["date"],
+        },
+    }
+]
+
 
 def run_tool(name, args, phone):
     if name == "check_available_slots":
@@ -129,6 +143,19 @@ RULES:
 
 HOSPITAL KNOWLEDGE BASE:
 {context}
+"""
+
+
+def build_staff_system_prompt():
+    today = date.today()
+    return f"""You are the internal AI assistant for JP Neuro Medical Center staff and doctors.
+Today is {today.strftime('%A, %d %B %Y')} ({today.isoformat()}).
+
+RULES:
+- Be professional, concise, and helpful.
+- You have access to tools to check the appointment schedule.
+- When asked about appointments (e.g. "today's appointments at 10"), use the `staff_get_appointments` tool for the correct date, and then filter the results by time to answer accurately.
+- Provide details like patient name, doctor, and health issue when relevant.
 """
 
 
@@ -346,3 +373,69 @@ class Agent:
     def _confirm_msg(d):
         return (f"Here's a quick summary 📋\n\n👤 {d['name']}\n👨‍⚕️ {d['doctor']}\n"
                 f"📅 {d['date']} at {d['time']}\n📝 {d['issue']}\n\nShall I confirm the booking? (yes/no)")
+
+
+class StaffAgent:
+    """Agent for the internal staff/doctor dashboards."""
+    
+    def __init__(self):
+        self.histories = {}
+        key = os.environ.get("ANTHROPIC_API_KEY")
+        self.client = None
+        if key:
+            try:
+                import anthropic
+                self.client = anthropic.Anthropic(api_key=key)
+            except Exception:
+                pass
+        self.mode = "claude" if self.client else "demo"
+
+    def reply(self, session_id, text):
+        if self.client:
+            return self._reply_claude(session_id, text)
+        return self._reply_demo(text)
+
+    def _reply_claude(self, session_id, text):
+        history = self.histories.setdefault(session_id, [])
+        Agent._trim_history(history)
+        mark = len(history)
+        history.append({"role": "user", "content": text})
+        system = build_staff_system_prompt()
+        try:
+            while True:
+                resp = self.client.messages.create(
+                    model=MODEL, max_tokens=1024, system=system,
+                    tools=STAFF_TOOLS, messages=history,
+                )
+                history.append({"role": "assistant", "content": resp.content})
+                if resp.stop_reason != "tool_use":
+                    return "".join(b.text for b in resp.content if b.type == "text")
+                
+                results = []
+                for block in resp.content:
+                    if block.type == "tool_use":
+                        if block.name == "staff_get_appointments":
+                            out = db.get_appointments(date_str=block.input["date"])
+                        else:
+                            out = {"error": "Unknown tool"}
+                        results.append({"type": "tool_result", "tool_use_id": block.id,
+                                        "content": json.dumps(out)})
+                history.append({"role": "user", "content": results})
+        except Exception as e:
+            del history[mark:]
+            print(f"[staff_agent] Claude API error: {e}")
+            return "Sorry, I encountered an error checking the schedule."
+
+    def _reply_demo(self, text):
+        t = text.lower()
+        if "today" in t and "10" in t:
+            today_str = date.today().isoformat()
+            apts = db.get_appointments(date_str=today_str)
+            at_10 = [a for a in apts if a["time"].startswith("10:")]
+            if not at_10:
+                return "There are no appointments today at 10 AM."
+            res = "Appointments today at 10 AM:\n"
+            for a in at_10:
+                res += f"- **{a['patient_name']}** with {a['doctor']} ({a['health_issue']})\n"
+            return res
+        return "Demo mode: Try asking 'what are today's appointments at 10?'"
