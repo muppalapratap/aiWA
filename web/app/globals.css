@@ -1,0 +1,101 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* Light-orange theme */
+    --background: 33 100% 98.5%;
+    --foreground: 24 30% 12%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 24 30% 12%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 24 30% 12%;
+
+    --primary: 25 95% 53%; /* #f97316 orange-500 */
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 33 100% 95%;
+    --secondary-foreground: 24 55% 25%;
+
+    --muted: 33 40% 95%;
+    --muted-foreground: 24 12% 42%;
+
+    --accent: 30 100% 93%;
+    --accent-foreground: 24 60% 28%;
+
+    --destructive: 0 72% 48%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 142 55% 34%;
+    --warning: 38 92% 40%;
+
+    --border: 30 40% 88%;
+    --input: 30 40% 86%;
+    --ring: 25 95% 53%;
+
+    --radius: 0.65rem;
+
+    --sidebar: 30 45% 97%;
+    --sidebar-foreground: 24 25% 20%;
+    --sidebar-accent: 30 100% 92%;
+    --sidebar-border: 30 40% 88%;
+  }
+
+  .dark {
+    --background: 24 20% 8%;
+    --foreground: 33 30% 96%;
+    --card: 24 20% 11%;
+    --card-foreground: 33 30% 96%;
+    --popover: 24 20% 11%;
+    --popover-foreground: 33 30% 96%;
+    --primary: 25 95% 55%;
+    --primary-foreground: 24 40% 8%;
+    --secondary: 24 15% 18%;
+    --secondary-foreground: 33 30% 96%;
+    --muted: 24 15% 18%;
+    --muted-foreground: 33 12% 65%;
+    --accent: 24 30% 20%;
+    --accent-foreground: 33 40% 92%;
+    --destructive: 0 62% 45%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 142 45% 45%;
+    --warning: 38 85% 55%;
+    --border: 24 15% 22%;
+    --input: 24 15% 24%;
+    --ring: 25 95% 55%;
+    --sidebar: 24 20% 10%;
+    --sidebar-foreground: 33 30% 92%;
+    --sidebar-accent: 24 30% 18%;
+    --sidebar-border: 24 15% 20%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+    font-feature-settings: "rlig" 1, "calt" 1;
+  }
+}
+
+/* status pills */
+.status-confirmed {
+  background: hsl(142 60% 92%);
+  color: hsl(142 60% 26%);
+}
+.status-pending {
+  background: hsl(45 100% 90%);
+  color: hsl(38 92% 30%);
+}
+.status-cancelled {
+  background: hsl(0 75% 94%);
+  color: hsl(0 65% 42%);
+}
+.dark .status-confirmed { background: hsl(142 40% 20%); color: hsl(142 55% 75%); }
+.dark .status-pending { background: hsl(45 60% 22%); color: hsl(45 90% 72%); }
+.dark .status-cancelled { background: hsl(0 45% 24%); color: hsl(0 75% 80%); }

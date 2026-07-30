@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <!-- JP Neuro Medical Center logo: growing tree-person + JP + neuro head -->
+  <circle cx="60" cy="60" r="58" fill="#ffffff"/>
+  <!-- tree leaves -->
+  <g fill="#7ac143">
+    <ellipse cx="38" cy="26" rx="7" ry="4.5" transform="rotate(-25 38 26)"/>
+    <ellipse cx="52" cy="18" rx="7" ry="4.5" transform="rotate(10 52 18)"/>
+    <ellipse cx="66" cy="22" rx="7" ry="4.5" transform="rotate(30 66 22)"/>
+    <ellipse cx="30" cy="40" rx="6" ry="4" transform="rotate(-45 30 40)"/>
+    <ellipse cx="74" cy="34" rx="6" ry="4" transform="rotate(50 74 34)"/>
+    <ellipse cx="45" cy="30" rx="5" ry="3.5" transform="rotate(-10 45 30)"/>
+    <ellipse cx="60" cy="30" rx="5" ry="3.5" transform="rotate(15 60 30)"/>
+  </g>
+  <!-- human figure trunk (arms raised) -->
+  <g stroke="#29abe2" stroke-width="6" stroke-linecap="round" fill="none">
+    <path d="M52 78 C50 62 46 52 34 40"/>
+    <path d="M52 78 C54 60 60 48 72 36"/>
+  </g>
+  <circle cx="53" cy="46" r="6.5" fill="#0071bc"/>
+  <!-- JP text -->
+  <text x="44" y="104" font-family="Arial, Helvetica, sans-serif" font-size="34"
+        font-weight="bold" fill="#0071bc" text-anchor="middle">JP</text>
+  <!-- neuro head mark -->
+  <g transform="translate(74 66)">
+    <path d="M14 2 C6 2 1 9 1 16 c0 5 2 8 5 11 l0 7 12 0 0-5 5 0 0-7 4 0 -4-8 C23 7 20 2 14 2 Z"
+          fill="none" stroke="#f28c00" stroke-width="2.4" stroke-linejoin="round"/>
+    <g fill="#0071bc">
+      <circle cx="10" cy="12" r="1.8"/><circle cx="17" cy="9" r="1.8"/>
+      <circle cx="15" cy="17" r="1.8"/><circle cx="9" cy="20" r="1.8"/>
+    </g>
+    <g stroke="#7ac143" stroke-width="1.1">
+      <line x1="10" y1="12" x2="17" y2="9"/><line x1="17" y1="9" x2="15" y2="17"/>
+      <line x1="15" y1="17" x2="9" y2="20"/><line x1="10" y1="12" x2="15" y2="17"/>
+    </g>
+  </g>
+</svg>
