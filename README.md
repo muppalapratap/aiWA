@@ -52,3 +52,7 @@ Get a key at https://console.anthropic.com. Model defaults to `claude-sonnet-5`
    (`POST /v20.0/{phone_number_id}/messages`).
 
 The agent, database, and dashboards need no changes.
+
+## Deployment
+
+Vercel production deployments use Supabase for persistent users, approvals, and appointments. See `.env.example` for the required server environment variables.
